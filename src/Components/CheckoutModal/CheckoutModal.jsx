@@ -2,19 +2,19 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import confetti from "canvas-confetti";
 import { useCart } from "../../context/CartContext/CartContext";
+import { tablesDB, ID, DB_ID, ORDERS_TABLE } from "../../lib/appwrite";
 
 const inputClass =
   "w-full h-11 rounded-xl bg-[#090a12] border border-white/10 px-4 text-sm text-white placeholder:text-white/30 outline-none focus:border-[#e0b94f] transition";
 
-export default function CheckoutModal() {
-  const { subtotal, clearCart, isCheckoutOpen, setIsCheckoutOpen, setOrder } = useCart();
+const emptyForm = { name: "", email: "", address: "", payment: "Luxury Card / Apple Pay" };
 
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
-    address: "",
-    payment: "Luxury Card / Apple Pay",
-  });
+export default function CheckoutModal() {
+  const { items, subtotal, clearCart, isCheckoutOpen, setIsCheckoutOpen, setOrder } = useCart();
+
+  const [form, setForm] = useState(emptyForm);
+  const [placing, setPlacing] = useState(false);
+  const [orderError, setOrderError] = useState("");
 
   if (!isCheckoutOpen) return null;
 
@@ -31,18 +31,40 @@ export default function CheckoutModal() {
     }, 250);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setPlacing(true);
+    setOrderError("");
 
-    setOrder({
-      id: `ORD-${Math.floor(1000 + Math.random() * 9000)}`,
-      name: form.name.split(" ")[0],
-      total: subtotal,
-    });
+    const orderNumber = `ORD-${Math.floor(1000 + Math.random() * 9000)}`;
 
+    try {
+      await tablesDB.createRow({
+        databaseId: DB_ID,
+        tableId: ORDERS_TABLE,
+        rowId: ID.unique(),
+        data: {
+          orderNumber,
+          customerName: form.name.trim(),
+          customerEmail: form.email.trim(),
+          address: form.address.trim(),
+          payment: form.payment,
+          items: items.map((i) => `${i.qty}× ${i.name}`).join(", "),
+          total: subtotal,
+          status: "Pending",
+        },
+      });
+    } catch (err) {
+      setOrderError(err.message);
+      setPlacing(false);
+      return;
+    }
+
+    setOrder({ id: orderNumber, name: form.name.split(" ")[0], total: subtotal });
     clearCart();
     setIsCheckoutOpen(false);
-    setForm({ name: "", email: "", address: "", payment: "Luxury Card / Apple Pay" });
+    setForm(emptyForm);
+    setPlacing(false);
     fireConfetti();
   };
 
@@ -54,7 +76,6 @@ export default function CheckoutModal() {
       />
 
       <div className="relative w-full max-w-[510px] rounded-3xl border border-[#e0b94f]/30 bg-[#0d0e1a] p-8 shadow-[0_0_60px_rgba(0,0,0,0.6)]">
-        {/* Heading */}
         <div className="flex items-start justify-between">
           <div>
             <h2 className="font-display text-3xl text-white">Luxury Checkout</h2>
@@ -126,11 +147,14 @@ export default function CheckoutModal() {
             <span className="text-xl font-bold text-[#e8c566]">${subtotal.toFixed(2)}</span>
           </div>
 
+          {orderError && <p className="text-xs text-rose-400">{orderError}</p>}
+
           <button
             type="submit"
-            className="w-full h-14 rounded-full bg-linear-to-r from-[#e8c566] to-[#c9a23f] text-[#090a12] text-[12px] font-bold tracking-[0.25em] uppercase shadow-[0_0_25px_rgba(224,185,79,0.3)] hover:brightness-110 transition cursor-pointer"
+            disabled={placing}
+            className="w-full h-14 rounded-full bg-linear-to-r from-[#e8c566] to-[#c9a23f] text-[#090a12] text-[12px] font-bold tracking-[0.25em] uppercase shadow-[0_0_25px_rgba(224,185,79,0.3)] hover:brightness-110 transition cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            Place Order Now
+            {placing ? "Placing Order..." : "Place Order Now"}
           </button>
         </form>
       </div>

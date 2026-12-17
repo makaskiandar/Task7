@@ -1,36 +1,44 @@
-import { createContext, useContext, useState } from "react";
-
+import { createContext, useContext, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { account, tablesDB, ID, DB_ID, PROFILES_TABLE } from "../../lib/appwrite";
 const AuthContext = createContext(null);
 
-// Quick portal credentials (we'll use the role for the admin panels later)
+// Only used to fill the form on the "Quick Portal Credentials" cards.
+// Put YOUR admin / super admin email + password here (the ones you created in Appwrite).
 export const DEMO_ACCOUNTS = [
-  { name: "Maha Admin", email: "mahaadmin@mahi.com", password: "admin123", role: "admin" },
-  { name: "Mahi Super Admin", email: "mahisuperadmin@mahi.com", password: "super123", role: "superadmin" },
+  { name: "Mahi Admin", email: "mahaadmin@gmail.com", password: "your-admin-password", role: "admin" },
+  { name: "Mahi Super Admin", email: "mahisuperadmin@gmail.com", password: "your-superadmin-password", role: "superadmin" },
 ];
 
-const read = (key, fallback) => {
-  try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) : fallback;
-  } catch {
-    return fallback;
-  }
+const getRole = (labels = []) => {
+  if (labels.includes("superadmin")) return "superadmin";
+  if (labels.includes("admin")) return "admin";
+  return "user";
 };
 
-const write = (key, value) => {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    /* ignore */
-  }
-};
+const toUser = (acc) => ({
+  id: acc.$id,
+  name: acc.name || acc.email,
+  email: acc.email,
+  role: getRole(acc.labels),
+});
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => read("mahi_user", null));
-  const [users, setUsers] = useState(() => read("mahi_users", []));
+  const navigate = useNavigate();
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
-  const [authTab, setAuthTab] = useState("signin"); // "signin" | "signup"
+  const [authTab, setAuthTab] = useState("signin");
   const [welcomeName, setWelcomeName] = useState(null);
+
+  // Restore the session on page load
+  useEffect(() => {
+    account
+      .get()
+      .then((acc) => setUser(toUser(acc)))
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
+  }, []);
 
   const openAuth = (tab = "signin") => {
     setAuthTab(tab);
@@ -38,49 +46,80 @@ export function AuthProvider({ children }) {
   };
   const closeAuth = () => setIsAuthOpen(false);
 
-  const login = (account) => {
-    const { password, ...safeUser } = account; // never keep the password in the session
-    setUser(safeUser);
-    write("mahi_user", safeUser);
+  const clearSession = async () => {
+    try {
+      await account.deleteSession({ sessionId: "current" });
+    } catch {
+      /* no active session, fine */
+    }
   };
 
-  const signUp = ({ name, email, city, password }) => {
-    const taken = [...DEMO_ACCOUNTS, ...users].some(
-      (u) => u.email.toLowerCase() === email.toLowerCase()
-    );
-    if (taken) return { ok: false, error: "This email is already registered." };
+  const goToPanel = (role) => {
+    if (role === "admin") navigate("/admin/category");
+    if (role === "superadmin") navigate("/superadmin");
+  };
 
-    const newUser = { name: name.trim(), email, city, password, role: "user" };
-    const updated = [...users, newUser];
-    setUsers(updated);
-    write("mahi_users", updated);
+  const signIn = async (email, password) => {
+    try {
+      await clearSession();
+      await account.createEmailPasswordSession({ email, password });
+      const acc = await account.get();
+      const u = toUser(acc);
+      setUser(u);
+      setIsAuthOpen(false);
+      goToPanel(u.role);
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err.code === 401 ? "Incorrect email or password." : err.message,
+      };
+    }
+  };
 
-    login(newUser);
+  const signUp = async ({ name, email, city, password }) => {
+  try {
+    await clearSession();
+    await account.create({ userId: ID.unique(), email, password, name: name.trim() });
+    await account.createEmailPasswordSession({ email, password });
+    await account.updatePrefs({ prefs: { city } });
+    const acc = await account.get();
+
+    // Directory entry for the super admin's "All Users" page
+    try {
+      await tablesDB.createRow({
+        databaseId: DB_ID,
+        tableId: PROFILES_TABLE,
+        rowId: ID.unique(),
+        data: { userId: acc.$id, name: acc.name, email: acc.email, city, tier: "New Member" },
+      });
+    } catch {
+      /* don't block sign up if the profile fails */
+    }
+
+    setUser(toUser(acc));
     setIsAuthOpen(false);
-    setWelcomeName(newUser.name.split(" ")[0]);
+    setWelcomeName(name.trim().split(" ")[0]);
     return { ok: true };
-  };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err.code === 409 ? "This email is already registered." : err.message,
+    };
+  }
+};
 
-  const signIn = (email, password) => {
-    const found = [...DEMO_ACCOUNTS, ...users].find(
-      (u) => u.email.toLowerCase() === email.toLowerCase() && u.password === password
-    );
-    if (!found) return { ok: false, error: "Incorrect email or password." };
-
-    login(found);
-    setIsAuthOpen(false);
-    return { ok: true };
-  };
-
-  const logout = () => {
+  const logout = async () => {
+    await clearSession();
     setUser(null);
-    write("mahi_user", null);
+    navigate("/");
   };
 
   return (
     <AuthContext.Provider
       value={{
         user,
+        loading,
         isAuthOpen,
         authTab,
         setAuthTab,

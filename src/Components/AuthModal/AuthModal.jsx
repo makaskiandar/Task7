@@ -32,19 +32,19 @@ export default function AuthModal() {
     closeAuth();
   };
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    const result = isSignIn
-      ? signIn(form.email, form.password)
-      : signUp(form);
+  const handleSubmit = async (e) => {
+  e.preventDefault();
+  const result = isSignIn
+    ? await signIn(form.email, form.password)
+    : await signUp(form);
 
-    if (result.ok) {
-      setForm(emptyForm);
-      setError("");
-    } else {
-      setError(result.error);
-    }
-  };
+  if (result.ok) {
+    setForm(emptyForm);
+    setError("");
+  } else {
+    setError(result.error);
+  }
+};
 
   const fillDemo = (account) => {
     setForm({ ...emptyForm, email: account.email, password: account.password });
