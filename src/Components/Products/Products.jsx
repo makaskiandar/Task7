@@ -1,38 +1,50 @@
+
 import { useState } from "react";
 import { X } from "lucide-react";
 import ProductCard from "../ProductCard/ProductCard";
-import { categories, products } from "../../data/products";
+import { useCatalog } from "../../context/CatalogContext/CatalogContext";
 
 export default function Products({ selected, onSelect }) {
   const [sort, setSort] = useState("featured");
 
-  const selectedCategory = categories.find((c) => c.id === selected);
+  const { categories, products, loading } = useCatalog();
 
-  // 1. filter
-  const filtered =
-    selected === "all" ? products : products.filter((p) => p.category === selected);
+  const publishedCategories = categories.filter(
+    (c) => c.status === "published"
+  );
 
-  // 2. sort (copy first so we never change the original array)
-  const sorted = [...filtered].sort((a, b) => {
-    if (sort === "price-low") return a.price - b.price;
-    if (sort === "price-high") return b.price - a.price;
-    if (sort === "rating") return b.rating - a.rating;
-    return a.id - b.id; // featured
+  const publishedProducts = products.filter(
+    (p) =>
+      p.status === "published" &&
+      (selected === "all" || p.categoryId === selected)
+  );
+
+  const selectedCategory = publishedCategories.find(
+    (c) => c.$id === selected
+  );
+
+  const sorted = [...publishedProducts].sort((a, b) => {
+    if (sort === "price-low") return Number(a.price) - Number(b.price);
+    if (sort === "price-high") return Number(b.price) - Number(a.price);
+    if (sort === "rating") return Number(b.rating) - Number(a.rating);
+    return new Date(a.$createdAt) - new Date(b.$createdAt);
   });
 
-  const getCategoryName = (id) => categories.find((c) => c.id === id)?.name;
+  const getCategoryName = (id) =>
+    publishedCategories.find((c) => c.$id === id)?.name || "Unknown";
 
   return (
     <section id="products" className="border-b border-white/10 py-20">
       <div className="max-w-[1400px] mx-auto px-6">
-        {/* Heading row */}
+
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-[11px] tracking-[0.3em] uppercase text-[#e0b94f]">
               Selected Category
             </p>
+
             <h2 className="font-display text-4xl md:text-5xl text-white mt-2">
-              {selectedCategory?.name}
+              {selected === "all" ? "All Luxury" : selectedCategory?.name || "Products"}
             </h2>
           </div>
 
@@ -60,16 +72,32 @@ export default function Products({ selected, onSelect }) {
           </div>
         </div>
 
-        {/* Cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-10">
-          {sorted.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              categoryName={getCategoryName(product.category)}
-            />
-          ))}
-        </div>
+        {loading ? (
+          <p className="text-center text-white/50 mt-12">
+            Loading products...
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-10">
+            {sorted.map((product) => (
+              <ProductCard
+                key={product.$id}
+                product={{
+                  ...product,
+                  id: product.$id,
+                  price: Number(product.price),
+                  rating: Number(product.rating || 5),
+                }}
+                categoryName={getCategoryName(product.categoryId)}
+              />
+            ))}
+
+            {sorted.length === 0 && (
+              <p className="text-white/50 col-span-full text-center py-12">
+                No published products in this category yet.
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );
